@@ -147,6 +147,12 @@ python3 "$ROOT/kernel/patch-touch-suspend.py" "$SRC"
 python3 "$ROOT/kernel/patch-pinctrl-resume.py" "$SRC"
 
 echo "=== initramfs ==="
+mkdir -p "$B"
+if [ ! -x "$B/busybox-arm64" ]; then
+	echo "fetching busybox-arm64..."
+	curl -L --fail -o "$B/busybox-arm64" 		"https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox_ARM64" || 	curl -L --fail -o "$B/busybox-arm64" 		"https://busybox.net/downloads/binaries/1.36.1-defconfig-multiarch/busybox-arm64"
+	chmod +x "$B/busybox-arm64"
+fi
 LIST=$B/initramfs.list
 cat > "$LIST" <<EOF
 dir /bin 0755 0 0
