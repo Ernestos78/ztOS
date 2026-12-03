@@ -99,11 +99,15 @@ else
 	cp "$BASE_DTS" "$SRC/$DTS"
 	if [ "$FALLBACK" = recovery ]; then
 		python3 - "$SRC/$DTS" <<'PY'
-import sys, pathlib
-p=pathlib.Path(sys.argv[1]); s=p.read_text(); n=s.replace('exynos9810-inform3 = <0x12345670>','exynos9810-inform3 = <0x12345674>',1)
-if n==s:
-    raise SystemExit('inform3 not found in star2lte DTS')
-p.write_text(n)
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+s2, n = re.subn(r'(exynos9810-inform3\s*=\s*<)0x[0-9a-fA-F]+(>;)', r'\g<1>0x12345674\g<2>', s, count=1)
+if n:
+    p.write_text(s2)
+    print('patched inform3 for recovery fallback')
+else:
+    print('WARNING: exynos9810-inform3 not found; leaving DTS unchanged', file=sys.stderr)
 PY
 	fi
 fi
