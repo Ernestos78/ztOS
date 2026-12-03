@@ -147,11 +147,23 @@ python3 "$ROOT/kernel/patch-touch-suspend.py" "$SRC"
 python3 "$ROOT/kernel/patch-pinctrl-resume.py" "$SRC"
 
 echo "=== initramfs ==="
-mkdir -p "$B"
+mkdir -p "$B/initramfs-root"
 if [ ! -x "$B/busybox-arm64" ]; then
-	echo "fetching busybox-arm64..."
-	curl -L --fail -o "$B/busybox-arm64" 		"https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox_ARM64" || 	curl -L --fail -o "$B/busybox-arm64" 		"https://busybox.net/downloads/binaries/1.36.1-defconfig-multiarch/busybox-arm64"
+	echo "fetching busybox-arm64 from Alpine minirootfs..."
+	MINIROOT="$B/alpine-minirootfs-aarch64.tar.gz"
+	curl -L --fail -o "$MINIROOT" \
+		"https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.4-aarch64.tar.gz"
+	tar -xzf "$MINIROOT" -C "$B/initramfs-root" ./bin/busybox ./lib/ld-musl-aarch64.so.1 ./lib/libc.musl-aarch64.so.1
+	cp "$B/initramfs-root/bin/busybox" "$B/busybox-arm64"
 	chmod +x "$B/busybox-arm64"
+fi
+if [ ! -f "$B/initramfs-root/lib/ld-musl-aarch64.so.1" ]; then
+	MINIROOT="$B/alpine-minirootfs-aarch64.tar.gz"
+	if [ ! -f "$MINIROOT" ]; then
+		curl -L --fail -o "$MINIROOT" \
+			"https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.4-aarch64.tar.gz"
+	fi
+	tar -xzf "$MINIROOT" -C "$B/initramfs-root" ./lib/ld-musl-aarch64.so.1 ./lib/libc.musl-aarch64.so.1
 fi
 LIST=$B/initramfs.list
 cat > "$LIST" <<EOF
@@ -162,11 +174,14 @@ dir /sys 0755 0 0
 dir /run 0755 0 0
 dir /tmp 1777 0 0
 dir /etc 0755 0 0
+dir /lib 0755 0 0
 dir /newroot 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
 nod /dev/null 0666 0 0 c 1 3
 nod /dev/kmsg 0600 0 0 c 1 11
 file /bin/busybox $B/busybox-arm64 0755 0 0
+file /lib/ld-musl-aarch64.so.1 $B/initramfs-root/lib/ld-musl-aarch64.so.1 0755 0 0
+file /lib/libc.musl-aarch64.so.1 $B/initramfs-root/lib/libc.musl-aarch64.so.1 0755 0 0
 slink /bin/sh busybox 0777 0 0
 file /init $ROOT/initramfs/init 0755 0 0
 EOF
