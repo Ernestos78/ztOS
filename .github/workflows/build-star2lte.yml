@@ -43,7 +43,7 @@ jobs:
             echo "$(whoami):100000:65536" | sudo tee -a /etc/subgid
           fi
           command -v bsdtar mcopy mmd mkfs.ext4 sfdisk python3 newuidmap
-          command -v uic || command -v pyside6-uic || ls /usr/lib/qt6/libexec/uic /usr/lib/qt6/uic
+          command -v uic || command -v pyside6-uic || test -x /usr/lib/qt6/libexec/uic || test -x /usr/lib/qt6/uic
 
       - name: Prepare Exynos9810 boot build inputs
         run: |
