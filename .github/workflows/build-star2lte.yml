@@ -75,7 +75,9 @@ jobs:
 
       - name: Build star2lte root image (experimental)
         run: |
-          installer/ztos build --target star2lte --fresh --password toor --user zerone
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo env "PATH=$PATH" installer/ztos build --target star2lte --fresh --password toor --user zerone
+          sudo chown -R "$(id -u):$(id -g)" build/ztos/star2lte out release-assets || true
 
       - name: Package artifacts and full zip
         run: |
