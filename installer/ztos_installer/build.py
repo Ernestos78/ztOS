@@ -185,7 +185,13 @@ cpin() { cp -a --no-preserve=ownership "$@"; }
 # owns is a way into root's files. Checked before the root is packed.
 check_root_owned() {
 	bad=$(find "$R" -xdev \( -path "$R/home" -o -path "$R/var" -o -path "$R/run" -o -path "$R/tmp" \
-		-o -path "$R/proc" -o -path "$R/sys" -o -path "$R/dev" \) -prune -o -type d ! -uid 0 -print | head -20)
+		-o -path "$R/proc" -o -path "$R/sys" -o -path "$R/dev" \) -prune -o -type d ! -uid 0 -print)
+	if [ -n "$bad" ]; then
+		# Defensive fix for host-owned copied dirs (CI/source checkout ownership).
+		printf '%s\n' "$bad" | while IFS= read -r d; do chown 0:0 "$d"; done
+		bad=$(find "$R" -xdev \( -path "$R/home" -o -path "$R/var" -o -path "$R/run" -o -path "$R/tmp" \
+			-o -path "$R/proc" -o -path "$R/sys" -o -path "$R/dev" \) -prune -o -type d ! -uid 0 -print | head -20)
+	fi
 	if [ -n "$bad" ]; then
 		echo "these directories are not root's (outside /home and /var):" >&2
 		printf '%s\n' "$bad" | sed "s|^$R|  |" >&2
