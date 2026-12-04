@@ -367,23 +367,26 @@ ls -l "$STAGE/uniLoader"
 echo "=== boot image ==="
 PARTS=$B/parts
 mkdir -p "$PARTS"
+
+# Prefer a device-matching stock/TWRP reference image for header layout.
+# If absent, fall back to starlte prebuilts for header only (same Exynos9810/S-Boot family).
+# DTBH is always generated from the DTB we just built for this target.
+HEADER_REF=""
 if [ -f "$REF" ]; then
-	python3 -I - "$PORT/scripts/build" "$REF" "$PARTS" <<'PY'
-import gzip, sys
-sys.path.insert(0, sys.argv[1])
-from boot_parts import parts
-p = parts(open(sys.argv[2], "rb").read())
-open(sys.argv[3] + "/dt.img", "wb").write(p["dt"])
-open(sys.argv[3] + "/ramdisk.gz", "wb").write(gzip.compress(b"", compresslevel=9, mtime=0))
-PY
+	HEADER_REF="$REF"
+elif [ -f "$ROOT/prebuilts/boot/ztos-starlte-boot.img" ]; then
+	HEADER_REF="$ROOT/prebuilts/boot/ztos-starlte-boot.img"
+	echo "WARNING: $REF not found; using starlte prebuilt as header reference only (DTBH regenerated for $DEVICE)." >&2
 else
-	echo "WARNING: REF image $REF not found; generating DTBH/boot header from scratch (experimental)" >&2
-	python3 -I "$PORT/scripts/build/mkdtbh.py" -o "$PARTS/dt.img" -s 2048 "$DTB"
-	printf '' | gzip -n > "$PARTS/ramdisk.gz"
+	echo "WARNING: no boot reference image found; generating header from scratch (higher sboot risk)." >&2
 fi
+
+python3 -I "$PORT/scripts/build/mkdtbh.py" -o "$PARTS/dt.img" -s 2048 "$DTB"
+printf '' | gzip -n > "$PARTS/ramdisk.gz"
+
 rm -f "$OUT.img"
-if [ -f "$REF" ]; then
-	python3 -I "$PORT/scripts/build/mkboot.py" --ref "$REF" --kernel "$STAGE/uniLoader" \
+if [ -n "$HEADER_REF" ]; then
+	python3 -I "$PORT/scripts/build/mkboot.py" --ref "$HEADER_REF" --kernel "$STAGE/uniLoader" \
 		--ramdisk "$PARTS/ramdisk.gz" --dt "$PARTS/dt.img" --cmdline "console=tty0" -o "$OUT.img"
 else
 	python3 -I "$PORT/scripts/build/mkboot.py" --kernel "$STAGE/uniLoader" \
