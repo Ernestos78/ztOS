@@ -367,7 +367,8 @@ ls -l "$STAGE/uniLoader"
 echo "=== boot image ==="
 PARTS=$B/parts
 mkdir -p "$PARTS"
-python3 -I - "$PORT/scripts/build" "$REF" "$PARTS" <<'PY'
+if [ -f "$REF" ]; then
+	python3 -I - "$PORT/scripts/build" "$REF" "$PARTS" <<'PY'
 import gzip, sys
 sys.path.insert(0, sys.argv[1])
 from boot_parts import parts
@@ -375,9 +376,22 @@ p = parts(open(sys.argv[2], "rb").read())
 open(sys.argv[3] + "/dt.img", "wb").write(p["dt"])
 open(sys.argv[3] + "/ramdisk.gz", "wb").write(gzip.compress(b"", compresslevel=9, mtime=0))
 PY
+else
+	echo "WARNING: REF image $REF not found; generating DTBH/boot header from scratch (experimental)" >&2
+	python3 -I "$PORT/scripts/build/mkdtbh.py" -o "$PARTS/dt.img" -s 2048 "$DTB"
+	printf '' | gzip -n > "$PARTS/ramdisk.gz"
+fi
 rm -f "$OUT.img"
-python3 -I "$PORT/scripts/build/mkboot.py" --ref "$REF" --kernel "$STAGE/uniLoader" \
-	--ramdisk "$PARTS/ramdisk.gz" --dt "$PARTS/dt.img" --cmdline "console=tty0" -o "$OUT.img"
+if [ -f "$REF" ]; then
+	python3 -I "$PORT/scripts/build/mkboot.py" --ref "$REF" --kernel "$STAGE/uniLoader" \
+		--ramdisk "$PARTS/ramdisk.gz" --dt "$PARTS/dt.img" --cmdline "console=tty0" -o "$OUT.img"
+else
+	python3 -I "$PORT/scripts/build/mkboot.py" --kernel "$STAGE/uniLoader" \
+		--ramdisk "$PARTS/ramdisk.gz" --dt "$PARTS/dt.img" --cmdline "console=tty0" \
+		--base 0x10000000 --kernel_offset 0x00008000 --ramdisk_offset 0x01000000 \
+		--second_offset 0x00F00000 --tags_offset 0x00000100 --pagesize 2048 \
+		-o "$OUT.img"
+fi
 cp "$SRC/out/.config" "$OUT.config"
 cp "$SRC/$DTS" "$OUT.dts"
 echo "$CMDLINE" > "$OUT.cmdline"
