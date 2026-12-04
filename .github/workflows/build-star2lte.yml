@@ -29,8 +29,14 @@ jobs:
             bc bison dosfstools e2fsprogs flex libarchive-tools libelf-dev libssl-dev \
             mtools qemu-user-static binfmt-support util-linux xz-utils zstd curl python3 \
             rsync git ca-certificates zip unzip \
-            qt6-base-dev-tools pyside6-tools || \
-          sudo apt-get install -y --no-install-recommends qt6-base-dev-tools
+            qt6-base-dev-tools
+          sudo apt-get install -y --no-install-recommends pyside6-tools || true
+          # Ensure aarch64 binfmt is registered for rootfs build.
+          sudo systemctl restart systemd-binfmt || true
+          sudo update-binfmts --enable qemu-aarch64 || true
+          ls -l /proc/sys/fs/binfmt_misc/qemu-aarch64 || true
+          command -v bsdtar mcopy mmd mkfs.ext4 sfdisk python3
+          command -v uic || command -v pyside6-uic || ls /usr/lib/qt6/libexec/uic /usr/lib/qt6/uic
 
       - name: Prepare Exynos9810 boot build inputs
         run: |
