@@ -71,7 +71,8 @@ OUT=$ROOT/out/$NAME
 case "$DEVICE" in
 starlte)
 	DTS=arch/arm64/boot/dts/exynos/exynos9810-starlte-zt.dts
-		BASE_DTS="$PORT/src/mainline-dts/exynos9810-star2lte.dts"
+	DTB=$SRC/out/arch/arm64/boot/dts/exynos/exynos9810-starlte-zt.dtb
+	BASE_DTS="$PORT/src/mainline-dts/exynos9810-star2lte.dts"
 	REF_DEFAULT=$ROOT/stock/RECOVERY.img
 	;;
 star2lte)
@@ -339,7 +340,7 @@ make -j"$(nproc)" O=out Image dtbs > "$B/kernel-build.log" 2>&1 || {
 	exit 1
 }
 IMAGE=$SRC/out/arch/arm64/boot/Image
-DTB=$SRC/out/arch/arm64/boot/dts/exynos/exynos9810-starlte-zt.dtb
+DTB="${DTB:-$SRC/out/arch/arm64/boot/dts/exynos/exynos9810-starlte-zt.dtb}"
 ls -l "$IMAGE" "$DTB"
 if grep -q '=m$' out/.config; then
 	echo "note: $(grep -c '=m$' out/.config) symbols are =m and are not built"
