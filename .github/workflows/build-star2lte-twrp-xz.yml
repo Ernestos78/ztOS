@@ -1,0 +1,107 @@
+name: Build ztOS star2lte TWRP XZ full zip
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (optional; auto-generates if empty)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-star2lte-twrp-xz:
+    name: Build single-file star2lte TWRP XZ zip
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison dosfstools e2fsprogs flex libarchive-tools libelf-dev libssl-dev \
+            mtools qemu-user-static binfmt-support util-linux xz-utils zstd curl python3 \
+            rsync git ca-certificates zip unzip uidmap \
+            qt6-base-dev-tools
+          sudo apt-get install -y --no-install-recommends pyside6-tools || true
+          sudo systemctl restart systemd-binfmt || true
+          sudo update-binfmts --enable qemu-aarch64 || true
+          if ! grep -q "^$(whoami):" /etc/subuid 2>/dev/null; then
+            echo "$(whoami):100000:65536" | sudo tee -a /etc/subuid
+          fi
+          if ! grep -q "^$(whoami):" /etc/subgid 2>/dev/null; then
+            echo "$(whoami):100000:65536" | sudo tee -a /etc/subgid
+          fi
+          command -v bsdtar mcopy mmd mkfs.ext4 sfdisk python3 newuidmap zip unzip xz
+          command -v uic || command -v pyside6-uic || test -x /usr/lib/qt6/libexec/uic || test -x /usr/lib/qt6/uic
+
+      - name: Prepare Exynos9810 boot build inputs (star2lte)
+        run: |
+          git submodule update --init --recursive third_party/s9plus
+          mkdir -p build/toolchain
+          TC=build/toolchain/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu
+          if [ ! -x "$TC/bin/aarch64-none-linux-gnu-gcc" ]; then
+            curl -L --fail -o /tmp/aarch64-toolchain.tar.xz \
+              https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz
+            tar -C build/toolchain -xJf /tmp/aarch64-toolchain.tar.xz
+          fi
+          if [ ! -d build/linux-7.1/.git ]; then
+            git clone --depth 1 --branch v7.1 https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git build/linux-7.1
+          else
+            git -C build/linux-7.1 fetch --depth 1 origin tag v7.1
+            git -C build/linux-7.1 checkout -f v7.1
+          fi
+          mkdir -p firmware
+          base=https://raw.githubusercontent.com/SheroAbi/galaxy-s9plus-mainline-linux/main/firmware
+          for f in bcmdhd_sta.bin_b2 nvram.txt_r02a_b2 bcmdhd_clm.blob; do
+            [ -s "firmware/$f" ] || curl -L --fail -o "firmware/$f" "$base/$f"
+          done
+          mkdir -p stock
+          # Optional for exact S9+ header/DTBH: add stock/STAR2LTE-RECOVERY.img
+
+      - name: Build star2lte boot image
+        run: |
+          scripts/build-boot.sh ztos-star2lte-boot --device star2lte --fallback recovery --power --touch --cpufreq --gpu --decon --wlan
+
+      - name: Build star2lte root image
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo env "PATH=$PATH" installer/ztos build --target star2lte --fresh --password toor --user zerone
+          sudo chown -R "$(id -u):$(id -g)" build/ztos/star2lte out || true
+          test -s out/ztos-star2lte-boot.img
+          test -s build/ztos/star2lte/root.img
+
+      - name: Package single-file TWRP XZ zip (no splitting)
+        run: |
+          BOOT_IMG=out/ztos-star2lte-boot.img \
+          ROOT_IMG=build/ztos/star2lte/root.img \
+          OUT_DIR=release-assets \
+          PKG_DIR=ztos-star2lte-twrp-xz \
+          ZIP_NAME=ztos-star2lte-twrp-xz.zip \
+          XZ_PRESET=-9e \
+          bash scripts/make-star2lte-twrp-zip-xz.sh
+
+      - name: Create GitHub Release (single zip asset; not artifact)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ]; then
+            TAG="star2lte-twrp-xz-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_RUN_NUMBER}"
+          fi
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --prerelease \
+            --title "ztOS star2lte TWRP XZ zip $TAG" \
+            --notes "Single-file TWRP-flashable experimental star2lte SM-G965F zip. Contains boot.img + root.img.xz. Flashes BOOT + USERDATA (erases userdata); does not touch EFS/modem/RECOVERY/VENDOR. Requires TWRP xz support. Not hardware verified. No splitting."
+          gh release upload "$TAG" release-assets/ztos-star2lte-twrp-xz.zip --repo "$GITHUB_REPOSITORY" --clobber
