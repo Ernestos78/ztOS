@@ -1,0 +1,204 @@
+name: Build ztOS starlte (TWRP zip)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (optional; auto-generates if empty)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-starlte:
+    name: Build starlte TWRP-flashable zip
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison dosfstools e2fsprogs flex libarchive-tools libelf-dev libssl-dev \
+            mtools qemu-user-static binfmt-support util-linux xz-utils zstd curl python3 \
+            rsync git ca-certificates zip unzip uidmap \
+            qt6-base-dev-tools
+          sudo apt-get install -y --no-install-recommends pyside6-tools || true
+          sudo systemctl restart systemd-binfmt || true
+          sudo update-binfmts --enable qemu-aarch64 || true
+          ls -l /proc/sys/fs/binfmt_misc/qemu-aarch64 || true
+          if ! grep -q "^$(whoami):" /etc/subuid 2>/dev/null; then
+            echo "$(whoami):100000:65536" | sudo tee -a /etc/subuid
+          fi
+          if ! grep -q "^$(whoami):" /etc/subgid 2>/dev/null; then
+            echo "$(whoami):100000:65536" | sudo tee -a /etc/subgid
+          fi
+          command -v bsdtar mcopy mmd mkfs.ext4 sfdisk python3 newuidmap zip unzip
+          command -v uic || command -v pyside6-uic || test -x /usr/lib/qt6/libexec/uic || test -x /usr/lib/qt6/uic
+
+      - name: Prepare starlte inputs
+        run: |
+          git submodule update --init --recursive third_party/s9plus
+          mkdir -p firmware
+          base=https://raw.githubusercontent.com/SheroAbi/galaxy-s9plus-mainline-linux/main/firmware
+          for f in bcmdhd_sta.bin_b2 nvram.txt_r02a_b2 bcmdhd_clm.blob; do
+            [ -s "firmware/$f" ] || curl -L --fail -o "firmware/$f" "$base/$f"
+          done
+          test -s prebuilts/boot/ztos-starlte-boot.img
+          echo "BOOT_PREBUILT_OK"
+
+      - name: Build starlte root image
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo env "PATH=$PATH" installer/ztos build --target starlte --fresh --password toor --user zerone
+          sudo chown -R "$(id -u):$(id -g)" build/ztos/starlte out || true
+          test -s build/ztos/starlte/root.img
+          test -s prebuilts/boot/ztos-starlte-boot.img
+
+      - name: Package starlte TWRP-flashable zip
+        run: |
+          set -euo pipefail
+          PKG_DIR="ztos-starlte-twrp"
+          rm -rf "$PKG_DIR" release-assets
+          mkdir -p "$PKG_DIR/META-INF/com/google/android" release-assets
+
+          cat > "$PKG_DIR/META-INF/com/google/android/updater-script" <<'SCRIPT'
+#MAGISK
+SCRIPT
+
+          cat > "$PKG_DIR/META-INF/com/google/android/update-binary" <<'BINARY'
+#!/sbin/sh
+# ztOS starlte (SM-G960F/N) TWRP-flashable zip
+# Flashes boot.img to BOOT and root.img to USERDATA. USERDATA WILL BE ERASED.
+OUTFD="$2"
+ZIPFILE="$3"
+
+ui_print() {
+  if [ -n "$OUTFD" ]; then
+    echo "ui_print $1" >&"$OUTFD" 2>/dev/null || true
+    echo "ui_print" >&"$OUTFD" 2>/dev/null || true
+  fi
+  echo "$1"
+}
+
+abort() {
+  ui_print "ERROR: $1"
+  exit 1
+}
+
+ui_print "======================================="
+ui_print " ztOS starlte (SM-G960F/N) - TWRP zip"
+ui_print " Reference package (built from starlte guide flow)"
+ui_print "======================================="
+ui_print "This will:"
+ui_print " - flash boot.img to BOOT"
+ui_print " - flash root.img to USERDATA (ERASES DATA)"
+ui_print "It will NOT touch EFS/modem/RECOVERY/vendor."
+
+[ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || abort "zip file not found: $ZIPFILE"
+
+DEVICE="$(getprop ro.product.device 2>/dev/null || true)"
+[ "$DEVICE" = "starlte" ] || abort "device is '$DEVICE', expected 'starlte' (SM-G960F/N). Refusing to flash."
+
+BOOT_DEV="/dev/block/by-name/BOOT"
+USER_DEV="/dev/block/by-name/USERDATA"
+[ -e "$BOOT_DEV" ] || abort "missing $BOOT_DEV"
+[ -e "$USER_DEV" ] || abort "missing $USER_DEV"
+
+UNZIP=""
+if command -v unzip >/dev/null 2>&1; then UNZIP="unzip"; fi
+if [ -z "$UNZIP" ] && command -v busybox >/dev/null 2>&1; then UNZIP="busybox unzip"; fi
+[ -n "$UNZIP" ] || abort "no unzip found in recovery"
+
+ui_print "Device OK: $DEVICE"
+ui_print "BOOT -> $BOOT_DEV"
+ui_print "USERDATA -> $USER_DEV"
+
+ui_print "Flashing boot.img to BOOT..."
+$UNZIP -p "$ZIPFILE" boot.img | dd of="$BOOT_DEV" bs=4M 2>/tmp/ztos-boot-dd.log || abort "boot flash failed"
+sync
+
+ui_print "Flashing root.img to USERDATA (this may take a while)..."
+$UNZIP -p "$ZIPFILE" root.img | dd of="$USER_DEV" bs=4M 2>/tmp/ztos-root-dd.log || abort "root flash failed"
+sync
+
+ui_print "Done."
+ui_print "Reboot system manually. Keep TWRP backup/EFS backup ready."
+exit 0
+BINARY
+          chmod 755 "$PKG_DIR/META-INF/com/google/android/update-binary"
+
+          cp prebuilts/boot/ztos-starlte-boot.img "$PKG_DIR/boot.img"
+          # Move (not copy) to avoid 10GB duplication on runner disk.
+          mv build/ztos/starlte/root.img "$PKG_DIR/root.img"
+
+          cat > "$PKG_DIR/README.txt" <<'TXT'
+ztOS starlte (Samsung Galaxy S9, SM-G960F/N) - TWRP-flashable package
+
+Built following the official starlte guide flow:
+- boot image from prebuilts/boot/ztos-starlte-boot.img
+- rootfs built with: installer/ztos build --target starlte
+
+This zip is intended for TWRP Install on starlte only.
+It flashes:
+  - boot.img  -> /dev/block/by-name/BOOT
+  - root.img  -> /dev/block/by-name/USERDATA  (ERASES USER DATA)
+
+It does NOT touch EFS/modem/RECOVERY/vendor.
+
+Safety:
+- Backup Boot + EFS before flashing.
+- Keep stock firmware / Odin-Heimdall restore path ready.
+- If boot fails, restore Boot backup from TWRP.
+TXT
+
+          (cd "$PKG_DIR" && sha256sum boot.img root.img README.txt META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script > SHA256SUMS.txt)
+          # -0 store: root.img is already a raw ext4 image; compression would be slow and huge on RAM.
+          (cd "$PKG_DIR" && zip -0 -r ../release-assets/ztos-starlte-twrp.zip .)
+          (cd "$PKG_DIR" && sha256sum SHA256SUMS.txt > ../release-assets/SHA256SUMS-starlte-twrp.txt)
+          cp "$PKG_DIR/SHA256SUMS.txt" release-assets/SHA256SUMS-inside.txt
+          ls -lh release-assets/
+
+      - name: Split zip for GitHub release upload (2GB limit)
+        run: |
+          set -euo pipefail
+          cd release-assets
+          # GitHub release asset limit is 2GB per file; full zip is ~10GB.
+          split -b 1900M -d -a 2 ztos-starlte-twrp.zip ztos-starlte-twrp.zip.part-
+          sha256sum ztos-starlte-twrp.zip > SHA256SUMS-full-zip.txt
+          sha256sum ztos-starlte-twrp.zip.part-* > SHA256SUMS-parts.txt
+          rm -f ztos-starlte-twrp.zip
+          ls -lh
+          cat > REASSEMBLE.txt <<'TXT'
+This TWRP-flashable zip was split for GitHub release download limits.
+Reassemble on Linux:
+  cat ztos-starlte-twrp.zip.part-* > ztos-starlte-twrp.zip
+  sha256sum -c SHA256SUMS-full-zip.txt
+Then install ztos-starlte-twrp.zip from TWRP (starlte / SM-G960F/N only).
+TXT
+
+      - name: Create GitHub Release (downloadable zip parts)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ]; then
+            TAG="starlte-twrp-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_RUN_NUMBER}"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --prerelease \
+            --title "ztOS starlte TWRP zip $TAG" \
+            --notes "TWRP-flashable starlte (SM-G960F/N) reference zip built from ztOS guide flow. Flashes boot to BOOT and rootfs to USERDATA (erases userdata). Does not touch EFS/modem/RECOVERY/vendor. Zip is split into <2GB parts for GitHub release limits; reassemble with: cat ztos-starlte-twrp.zip.part-* > ztos-starlte-twrp.zip. Use as reference for star2lte reverse engineering."
+          gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
