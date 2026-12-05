@@ -78,12 +78,13 @@ jobs:
           rm -f ztos-starlte-twrp.zip
           ls -lh
           cat > REASSEMBLE.txt <<'TXT'
-This TWRP-flashable zip was split for GitHub release download limits.
-Reassemble on Linux:
-  cat ztos-starlte-twrp.zip.part-* > ztos-starlte-twrp.zip
-  sha256sum -c SHA256SUMS-full-zip.txt
-Then install ztos-starlte-twrp.zip from TWRP (starlte / SM-G960F/N only).
-TXT
+          This TWRP-flashable zip was split for GitHub release download limits.
+          Reassemble on Linux:
+            cat ztos-starlte-twrp.zip.part-* > ztos-starlte-twrp.zip
+            sha256sum -c SHA256SUMS-full-zip.txt
+          Then install ztos-starlte-twrp.zip from TWRP (starlte / SM-G960F/N only).
+          TXT
+          sed -i 's/^          //' REASSEMBLE.txt
 
       - name: Create GitHub Release (downloadable zip parts)
         env:
