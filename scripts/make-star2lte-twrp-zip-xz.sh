@@ -18,7 +18,7 @@ mkdir -p "$PKG_DIR/META-INF/com/google/android" "$OUT_DIR"
 printf '# dummy\n' > "$PKG_DIR/META-INF/com/google/android/updater-script"
 
 cat > "$PKG_DIR/META-INF/com/google/android/update-binary" <<'BINARY'
-#!/bin/sh
+#!/sbin/sh
 set -e
 
 OUTFD="$2"
