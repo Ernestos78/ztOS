@@ -96,8 +96,22 @@ echo "=== device tree ==="
 if [ "$DEVICE" = starlte ]; then
 	python3 "$ROOT/kernel/make-dts.py" "$BASE_DTS" "$SRC/$DTS" "${DTS_FLAGS[@]}" --fallback "$FALLBACK"
 else
-	# star2lte bring-up: use S9+ base DTS directly. TODO: verify star2lte-specific deltas.
+	# star2lte bring-up: keep S9+ base DTS; do NOT use starlte make-dts.py transforms.
 	cp "$BASE_DTS" "$SRC/$DTS"
+	# UFS defaults on in scripts; star2lte base DTS has UFS disabled. Enable exactly the UFS host + VCC like starlte's --ufs.
+	if [ -n "$UFS" ]; then
+		python3 - "$SRC/$DTS" <<'PYUFS'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+pat = r'status = "disabled"; /\* UFS-STATUS \*/'
+s2, n = re.subn(pat, 'status = "okay"; /* UFS-STATUS */', s)
+if n != 2:
+    raise SystemExit(f"star2lte UFS: expected 2 UFS-STATUS disabled nodes, found {n}")
+p.write_text(s2)
+print('star2lte UFS enabled: ufs_vcc + ufs@11120000', file=sys.stderr)
+PYUFS
+	fi
 	if [ "$FALLBACK" = recovery ]; then
 		python3 - "$SRC/$DTS" <<'PY'
 import pathlib, re, sys
