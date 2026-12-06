@@ -83,7 +83,7 @@ backend = "generic"
 [android]
 binder = "binderfs"
 gralloc = "gbm"
-memory_budget_mb = 2400
+memory_budget_mb = 1600
 
 [boot]
 usb_gadget_udc = "10c00000.dwc3"
