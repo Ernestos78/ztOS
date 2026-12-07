@@ -112,6 +112,25 @@ p.write_text(s2)
 print('star2lte UFS enabled: ufs_vcc + ufs@11120000', file=sys.stderr)
 PYUFS
 	fi
+	# Wi-Fi: the PCIe root complex of the BCM4361, as make-dts.py --wlan does
+	if [ -n "$WLAN" ]; then
+		python3 - "$SRC/$DTS" <<'PYWLAN'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = 'status = "disabled"; /* WLAN-STATUS */'
+if s.count(old) != 1:
+    raise SystemExit(f"star2lte WLAN: expected 1 WLAN-STATUS disabled node, found {s.count(old)}")
+s = s.replace(old, 'status = "okay"; /* WLAN-STATUS */')
+s += """
+/* restore the Wi-Fi GPIO providers before PCI resume_noirq */
+&pinctrl_fsys1 { samsung,noirq-resume; };
+&pinctrl_peric0 { samsung,noirq-resume; };
+"""
+p.write_text(s)
+print('star2lte WLAN enabled', file=sys.stderr)
+PYWLAN
+	fi
 	if [ "$FALLBACK" = recovery ]; then
 		python3 - "$SRC/$DTS" <<'PY'
 import pathlib, re, sys
