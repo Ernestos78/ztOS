@@ -1065,7 +1065,10 @@ static double draw_main(cairo_t *cr) {
 	snprintf(detail, sizeof(detail), "Exynos 9810 (8 cores), %s", app.cpu_gov);
 	y = zmc_entry(cr, y, "processor", detail, ACT_OPEN_PAGE, PAGE_CPU);
 
-	snprintf(detail, sizeof(detail), "3.5 GB RAM, swappiness %d", app.swappiness);
+	struct sysinfo mem = {0};
+	sysinfo(&mem);
+	snprintf(detail, sizeof(detail), "%.1f GB RAM, swappiness %d",
+		(double)mem.totalram * mem.mem_unit / 1e9, app.swappiness);
 	y = zmc_entry(cr, y, "virtual memory", detail, ACT_OPEN_PAGE, PAGE_VM);
 
 	snprintf(detail, sizeof(detail), "Mali-G72 MP18 (%s), 60 FPS", app.gpu_gov);

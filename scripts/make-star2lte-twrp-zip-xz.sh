@@ -20,6 +20,8 @@ printf '# dummy\n' > "$PKG_DIR/META-INF/com/google/android/updater-script"
 cat > "$PKG_DIR/META-INF/com/google/android/update-binary" <<'BINARY'
 #!/sbin/sh
 set -e
+# a failed unzip or xz must fail the whole pipe, not only a failed dd
+set -o pipefail
 
 OUTFD="$2"
 ZIPFILE="$3"
@@ -63,6 +65,18 @@ if command -v xz >/dev/null 2>&1; then XZ="xz"; fi
 if [ -z "$XZ" ] && command -v busybox >/dev/null 2>&1 && busybox xz -h >/dev/null 2>&1; then XZ="busybox xz"; fi
 [ -n "$XZ" ] || abort "no xz support found in TWRP; use TWRP with xz or decompress root.img.xz on PC"
 
+# /sdcard lives inside USERDATA: writing the root there would overwrite this zip
+case "$ZIPFILE" in
+  /data/*|/sdcard/*|/storage/emulated/*) abort "zip is on internal storage; use microSD, USB-OTG or adb sideload" ;;
+esac
+# a mounted /data writes its cached superblock back over the new filesystem
+umount /sdcard 2>/dev/null || true
+umount /data 2>/dev/null || true
+REAL_USER="$(readlink -f "$USER_DEV")"
+if grep -qE "^($USER_DEV|$REAL_USER) | /data " /proc/mounts; then
+  abort "USERDATA is still mounted; unmount Data in TWRP > Mount and retry"
+fi
+
 ui_print "Device OK: $DEVICE; BOOT=$BOOT_DEV; USERDATA=$USER_DEV; XZ=$XZ"
 
 ui_print "Flashing boot.img to BOOT..."
@@ -72,6 +86,11 @@ sync
 ui_print "Flashing compressed root.img.xz to USERDATA (slow, no progress)..."
 $UNZIP -p "$ZIPFILE" root.img.xz | $XZ -dc | dd of="$USER_DEV" bs=4M 2>/tmp/ztos-root-dd.log || abort "root.img.xz flash failed"
 sync
+
+if command -v e2fsck >/dev/null 2>&1; then
+  ui_print "Checking the written filesystem..."
+  e2fsck -fn "$USER_DEV" >/tmp/ztos-fsck.log 2>&1 || abort "filesystem check failed, see /tmp/ztos-fsck.log"
+fi
 
 ui_print "Done. Reboot system manually. Keep backups ready."
 exit 0

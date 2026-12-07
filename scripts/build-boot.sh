@@ -112,25 +112,29 @@ p.write_text(s2)
 print('star2lte UFS enabled: ufs_vcc + ufs@11120000', file=sys.stderr)
 PYUFS
 	fi
-	# Wi-Fi: the PCIe root complex of the BCM4361, as make-dts.py --wlan does
-	if [ -n "$WLAN" ]; then
-		python3 - "$SRC/$DTS" <<'PYWLAN'
+	# GPU, DECON and Wi-Fi nodes are off in the base DTS: enable the ones asked
+	# for, as make-dts.py does for starlte
+	python3 - "$SRC/$DTS" "${DTS_FLAGS[@]}" <<'PYNODES'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
+flags = sys.argv[2:]
 s = p.read_text()
-old = 'status = "disabled"; /* WLAN-STATUS */'
-if s.count(old) != 1:
-    raise SystemExit(f"star2lte WLAN: expected 1 WLAN-STATUS disabled node, found {s.count(old)}")
-s = s.replace(old, 'status = "okay"; /* WLAN-STATUS */')
-s += """
+for name in ("GPU", "DECON", "WLAN"):
+    if "--" + name.lower() not in flags:
+        continue
+    old = f'status = "disabled"; /* {name}-STATUS */'
+    if s.count(old) != 1:
+        raise SystemExit(f"star2lte {name}: expected 1 disabled node, found {s.count(old)}")
+    s = s.replace(old, f'status = "okay"; /* {name}-STATUS */')
+    print(f"star2lte {name} enabled", file=sys.stderr)
+if "--wlan" in flags:
+    s += """
 /* restore the Wi-Fi GPIO providers before PCI resume_noirq */
 &pinctrl_fsys1 { samsung,noirq-resume; };
 &pinctrl_peric0 { samsung,noirq-resume; };
 """
 p.write_text(s)
-print('star2lte WLAN enabled', file=sys.stderr)
-PYWLAN
-	fi
+PYNODES
 	if [ "$FALLBACK" = recovery ]; then
 		python3 - "$SRC/$DTS" <<'PY'
 import pathlib, re, sys
