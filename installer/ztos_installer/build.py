@@ -320,6 +320,11 @@ ZTOSVERSION=$(tr -d ' \n' < "$SRC/VERSION")
 sed -i -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"ztOS $ZTOSVERSION\"/" \
 	-e "s/^VERSION=.*/VERSION=\"$ZTOSVERSION\"/" -e "s/^VERSION_ID=.*/VERSION_ID=\"$ZTOSVERSION\"/" \
 	-e "s/^BUILD_ID=.*/BUILD_ID=\"${ZTOSVERSION#*-}\"/" "$R/etc/os-release"
+# the star2lte phone is "StarArch": Arch Linux ARM with ztOS on top, under its own name
+if [ "$TARGET" = star2lte ]; then
+	sed -i -e 's/^NAME=.*/NAME="StarArch"/' \
+		-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"StarArch (ztOS $ZTOSVERSION)\"/" "$R/etc/os-release"
+fi
 # the wallpapers and ringtones: scripts/pack-media.sh
 if [ -f "$SRC/prebuilts/ztos-media/ztos-media.tar.xz.partaa" ]; then
 	cat "$SRC"/prebuilts/ztos-media/ztos-media.tar.xz.part* | tar -C "$R" --no-same-owner -xJf -

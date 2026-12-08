@@ -190,7 +190,7 @@ def cmd_install(args):
 
 def cmd_build(args):
     s = b.Settings(target=args.target, user=args.user or "ztos", password=args.password or "ztos",
-                   hostname=args.hostname or "ztos", timezone=args.timezone or "UTC", fresh=args.fresh,
+                   hostname=args.hostname or ("stararch" if args.target == "star2lte" else "ztos"), timezone=args.timezone or "UTC", fresh=args.fresh,
                    arch=args.arch or "")
     b.build(s)
 
